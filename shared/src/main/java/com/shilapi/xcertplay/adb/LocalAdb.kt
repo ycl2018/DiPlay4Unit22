@@ -67,7 +67,11 @@ class LocalAdb(
 
     /** Same as [shell], with a larger bounded read window for a one-shot slow command. */
     @Synchronized
-    fun shell(command: String, readTimeoutMillis: Int): String? {
+    fun shell(command: String, readTimeoutMillis: Int): String? = shell(command, readTimeoutMillis, null)
+
+    /** Same as [shell], pushing [stdin] after any vendor validation preamble; no EOF is implied. */
+    @Synchronized
+    fun shell(command: String, readTimeoutMillis: Int, stdin: ByteArray?): String? {
         if (cancelled.get()) return null
         if (socket?.isClosed != false && connect(mayAsk = false) != Access.READY) return null
         return try {
@@ -78,6 +82,7 @@ class LocalAdb(
             val remoteCommand = boundary?.wrap(command) ?: command
             send(AdbPacket(AdbPacket.OPEN, local, 0, "shell:$remoteCommand\u0000".toByteArray()))
             var remote = 0
+            var stdinSent = false
             var finished = false
             var preambleSent = false
             val text = java.io.ByteArrayOutputStream()
@@ -86,9 +91,15 @@ class LocalAdb(
                 when {
                     packet.command == AdbPacket.OKAY && packet.arg1 == local -> {
                         remote = packet.arg0
-                        if (shellPreamble != null && !preambleSent) {
-                            send(AdbPacket(AdbPacket.WRTE, local, remote, shellPreamble.copyOf()))
-                            preambleSent = true
+                        when {
+                            shellPreamble != null && !preambleSent -> {
+                                preambleSent = true
+                                send(AdbPacket(AdbPacket.WRTE, local, remote, shellPreamble.copyOf()))
+                            }
+                            stdin != null && !stdinSent -> {
+                                stdinSent = true
+                                send(AdbPacket(AdbPacket.WRTE, local, remote, stdin))
+                            }
                         }
                     }
                     packet.command == AdbPacket.WRTE && packet.arg1 == local -> {

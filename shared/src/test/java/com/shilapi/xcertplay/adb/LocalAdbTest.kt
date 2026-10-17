@@ -76,6 +76,17 @@ class LocalAdbTest {
         }
     }
 
+    @Test fun s202ShellPreamblePrecedesCommandStdin() {
+        for (ackFirst in listOf(true, false)) {
+            val stdin = "hotspot-config\n".toByteArray()
+            VendorAdbd(ackFirst = ackFirst, commandStdin = stdin).use { adbd ->
+                LocalAdb(key, port = adbd.port, shellPreamble = "adb36987\n".toByteArray()).use { adb ->
+                    assertEquals("uid=2000(shell) 歌词", adb.shell("consume", 5_000, stdin))
+                }
+            }
+        }
+    }
+
     @Test fun s202InteractiveValidationPreservesOutputAndConsumesItsAck() {
         for (ackFirst in listOf(true, false)) {
             VendorAdbd(ackFirst = ackFirst, interactive = true).use { adbd ->
@@ -106,6 +117,7 @@ class LocalAdbTest {
         ackFirst: Boolean,
         interactive: Boolean = false,
         validated: Boolean = true,
+        commandStdin: ByteArray? = null,
     ) : java.io.Closeable {
         private val server = ServerSocket(0)
         val port = server.localPort
@@ -133,7 +145,17 @@ class LocalAdbTest {
                     val preamble = AdbPacket.read(input)
                     assertEquals(AdbPacket.WRTE, preamble.command)
                     assertEquals("adb36987\n", String(preamble.payload))
-                    if (ackFirst) ack()
+                    fun commandStdin() {
+                        val expected = commandStdin ?: return
+                        val actual = AdbPacket.read(input)
+                        assertEquals(AdbPacket.WRTE, actual.command)
+                        assertArrayEquals(expected, actual.payload)
+                        ack()
+                    }
+                    if (ackFirst) {
+                        ack()
+                        commandStdin()
+                    }
                     data("vendor validation prompt\n".toByteArray())
                     if (validated) {
                         val result = if (interactive) "greeting\n" else "uid=2000(shell) 歌词"
@@ -147,7 +169,10 @@ class LocalAdbTest {
                             data(bytes.copyOfRange(cut, bytes.size))
                         }
                     }
-                    if (!ackFirst) ack()
+                    if (!ackFirst) {
+                        ack()
+                        commandStdin()
+                    }
                     if (interactive && validated) {
                         repeat(2) {
                             val request = AdbPacket.read(input)
