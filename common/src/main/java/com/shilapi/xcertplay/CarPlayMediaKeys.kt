@@ -23,6 +23,7 @@ import com.shilapi.xcertplay.compat.AudioFocusRequestCompat
 import com.shilapi.xcertplay.host.R
 import com.shilapi.xcertplay.hud.BydOutputSettings
 import com.shilapi.xcertplay.media.CarPlayNowPlaying
+import com.shilapi.xcertplay.network.ChanganS202HeadUnit
 import com.shilapi.xcertplay.orchestration.CarPlayController
 import java.util.concurrent.Executors
 import java.util.concurrent.Executor
@@ -273,7 +274,13 @@ internal object CarPlayMediaKeys {
         val request = focusRequest ?: return
         // Do not compete with an ongoing call. Only a fresh iPhone play transition may
         // retry a transient loss for which the head unit never sent AUDIOFOCUS_GAIN.
-        if (transientFocusInterrupted && !onIphonePlaybackResume) return
+        // The Changan S202 reports a transient loss as playback starts. Retrying that loss on the
+        // iPhone's playing callback makes this firmware alternate LOSS_TRANSIENT and GAIN until the
+        // iPhone ends the stream. Keep the pre-retry behaviour on this measured head unit while
+        // retaining the recovery for cars that fail to return focus after a real call.
+        if (transientFocusInterrupted &&
+            (!onIphonePlaybackResume || ChanganS202HeadUnit.detected)
+        ) return
         if (focusHeld && !transientFocusInterrupted) return
         val audio = appContext?.getSystemService(AudioManager::class.java) ?: return
         focusHeld = request.request(audio) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED

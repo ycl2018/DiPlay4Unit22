@@ -95,9 +95,6 @@ internal class MicrophoneUplink(
             // Siri session, while two real calls proved VOICE_COMMUNICATION has the requested rate.
             microphoneAudioSource(config.audioType, speakerphoneCall, speechUsesCommunication)
         }
-        if (config.audioType == "speechrecognition" && source == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
-            stats.useVoiceCommunicationSource()
-        }
         stats.useSource(source)
         val nextEncoder = if (config.codec == AudioCodecKind.OPUS) {
             opusEncoderFactory(config.bitrate ?: 48_000)

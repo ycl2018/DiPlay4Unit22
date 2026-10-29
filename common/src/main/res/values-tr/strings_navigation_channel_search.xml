@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_navigation_channel_search_start">Kanal aramayı başlat</string>
+    <string name="settings_navigation_channel_search_offer">Bağımsız navigasyon sesi açık. Çalışan bir navigasyon akışı şimdi aransın mı? Bağlı direksiyon tuşu servisi DiPlay üzerinden ses açma ve kısma tuşlarını test eder.</string>
+    <string name="settings_navigation_channel_search_title">Navigasyon ses akışını ara</string>
+    <string name="settings_navigation_channel_search_prompt">%1$d akışında bir test tonu döngüde çalıyor. Ses açma ve kısma tuşlarına basıp test tonunun sesinin normal değiştiğini doğrulayın.</string>
+    <string name="settings_navigation_channel_search_volume_service_missing">Direksiyon tuşu erişilebilirlik servisi bağlı değil. Navigasyon kanalı aramasını başlatmadan önce servisi etkinleştirin.</string>
+    <string name="settings_navigation_channel_search_volume_enabled">Bağımsız navigasyon sesi ve direksiyon tuşu servisi açık. Bu test seçilen rotayı kontrol eder; gerçek yönlendirme sırasında DiPlay aynı akışı ayarlamayı dener.</string>
+    <string name="settings_navigation_channel_search_apply">Test geçti ve uygula</string>
+    <string name="settings_navigation_channel_search_previous">Önceki akış</string>
+    <string name="settings_navigation_channel_search_next">Sonraki akış</string>
+    <string name="settings_navigation_channel_search_saved_title">Navigasyon ses akışı kaydedildi</string>
+    <string name="settings_navigation_channel_search_reconnect_prompt">%1$d akışı kaydedildi. Gerçek navigasyon sesi bunu kullansın diye CarPlay şimdi yeniden bağlansın mı?</string>
+    <string name="settings_navigation_channel_search_reconnect_now">Evet, yeniden bağlan</string>
+    <string name="settings_navigation_channel_search_reconnect_later">Hayır, sonra</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_navigation_channel_search_start">채널 검색 시작</string>
+    <string name="settings_navigation_channel_search_offer">독립 내비게이션 볼륨이 켜져 있습니다. 작동하는 내비게이션 스트림을 지금 검색할까요? 연결된 휠 키 서비스가 DiPlay를 통해 볼륨 올림/내림을 테스트합니다.</string>
+    <string name="settings_navigation_channel_search_title">내비게이션 오디오 스트림 검색</string>
+    <string name="settings_navigation_channel_search_prompt">스트림 %1$d에서 테스트 톤을 반복 재생 중입니다. 볼륨 올림/내림을 눌러 테스트 톤의 볼륨이 정상적으로 바뀌는지 확인하세요.</string>
+    <string name="settings_navigation_channel_search_volume_service_missing">휠 키 접근성 서비스가 연결되어 있지 않습니다. 내비게이션 채널 검색을 시작하기 전에 서비스를 켜세요.</string>
+    <string name="settings_navigation_channel_search_volume_enabled">독립 내비게이션 볼륨과 휠 키 서비스가 켜져 있습니다. 이 테스트는 선택한 경로를 확인합니다. 실제 안내 중에는 DiPlay가 같은 스트림의 볼륨 조정을 시도합니다.</string>
+    <string name="settings_navigation_channel_search_apply">테스트 통과 후 적용</string>
+    <string name="settings_navigation_channel_search_previous">이전 스트림</string>
+    <string name="settings_navigation_channel_search_next">다음 스트림</string>
+    <string name="settings_navigation_channel_search_saved_title">내비게이션 오디오 스트림 저장됨</string>
+    <string name="settings_navigation_channel_search_reconnect_prompt">스트림 %1$d이 저장되었습니다. 실제 내비게이션 오디오가 이 스트림을 사용하도록 지금 CarPlay를 다시 연결할까요?</string>
+    <string name="settings_navigation_channel_search_reconnect_now">예, 다시 연결</string>
+    <string name="settings_navigation_channel_search_reconnect_later">아니요, 나중에</string>
+</resources>

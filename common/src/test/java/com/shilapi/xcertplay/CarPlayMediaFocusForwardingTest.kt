@@ -1,6 +1,7 @@
 package com.shilapi.xcertplay
 
 import android.media.AudioManager
+import android.os.Build
 import android.os.Looper
 import android.view.Surface
 import com.shilapi.xcertplay.compat.AudioFocusRequestCompat
@@ -27,8 +28,14 @@ class CarPlayMediaFocusForwardingTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private val controllers = mutableListOf<CarPlayController>()
     private val sinks = mutableListOf<AndroidMediaSink>()
+    private var originalBoard = ""
+    private var originalHardware = ""
 
     @Before fun enableFocusAndGrantRequests() {
+        originalBoard = Build.BOARD
+        originalHardware = Build.HARDWARE
+        ReflectionHelpers.setStaticField(Build::class.java, "BOARD", "other")
+        ReflectionHelpers.setStaticField(Build::class.java, "HARDWARE", "other")
         AirPlayPersistence.saveDisableMediaKeyAudioFocus(app, false)
         shadowOf(app.getSystemService(AudioManager::class.java))
             .setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
@@ -39,6 +46,8 @@ class CarPlayMediaFocusForwardingTest {
         sinks.forEach(AndroidMediaSink::close)
         CarPlayBackgroundSession.clear()
         AirPlayPersistence.saveDisableMediaKeyAudioFocus(app, false)
+        ReflectionHelpers.setStaticField(Build::class.java, "BOARD", originalBoard)
+        ReflectionHelpers.setStaticField(Build::class.java, "HARDWARE", originalHardware)
         shadowOf(Looper.getMainLooper()).idle()
     }
 
@@ -125,6 +134,23 @@ class CarPlayMediaFocusForwardingTest {
             .invoke(CarPlayMediaKeys, controller, true)
         shadowOf(Looper.getMainLooper()).idle()
         verify(sink).onMediaAudioFocusChanged(AudioManager.AUDIOFOCUS_GAIN)
+    }
+
+    @Test fun s202DoesNotRetryItsPlaybackStartTransientFocusLoss() {
+        ReflectionHelpers.setStaticField(Build::class.java, "BOARD", "spm8666p1_64_car")
+        ReflectionHelpers.setStaticField(Build::class.java, "HARDWARE", "mt8666")
+        val controller = mock(CarPlayController::class.java).also(controllers::add)
+        val sink = spy(AndroidMediaSink()).also(sinks::add)
+        val listener = start(controller, sink)
+        listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        clearInvocations(sink)
+
+        CarPlayMediaKeys::class.java.getDeclaredMethod("onIphonePlaying",
+            CarPlayController::class.java, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+            .invoke(CarPlayMediaKeys, controller, true)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        verify(sink, never()).onMediaAudioFocusChanged(AudioManager.AUDIOFOCUS_GAIN)
     }
 
     @Test fun refusedResumedPlaybackFocusDoesNotUnmuteUntilAndroidGrantsIt() {
