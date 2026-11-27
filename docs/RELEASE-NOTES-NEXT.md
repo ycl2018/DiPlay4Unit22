@@ -9,3 +9,7 @@ Changes through DiPlay 0.2.22 are documented in [0.2.22 release notes](RELEASE-N
 - Capture runtime state when each key is handled, retain vehicle-owned key events through redaction, and include the window's next/previous press, repeat and release events.
 - Use an explicit shell-output boundary after S202 ADB validation so prompts are excluded without dropping command results when output arrives before the stdin acknowledgement, including interactive helpers.
 - Add a parked-only, five-second transparent instrument-display probe for the reference Changan S202. It targets only the measured public 1920×720 HDMI presentation display, does not start CarPlay or change an OEM cluster mode, and remains separate from production cluster routing pending an in-car visibility and layering check.
+
+## Languages
+
+- Add French. Choose it in **Settings → Language**; on Android 13+ it also appears in Android's per-app language settings. The website is not translated yet.
