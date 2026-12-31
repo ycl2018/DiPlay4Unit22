@@ -7,7 +7,12 @@ import com.shilapi.xcertplay.orchestration.ConnectionDiagnosticLines
 import com.shilapi.xcertplay.iap2.message.Iap2ControlMessages
 import com.shilapi.xcertplay.iap2.trace.Iap2FrameFormatter
 import com.shilapi.xcertplay.iap2.trace.Iap2TraceDirection
+import com.shilapi.xcertplay.airplay.StreamEndDiagnostics
+import com.shilapi.xcertplay.transport.NcmUsbBridge
+import java.io.IOException
+import java.net.SocketException
 import java.nio.file.Files
+import javax.crypto.AEADBadTagException
 
 class DiagnosticRedactorTest {
     @Test fun additionalTroubleshootingMetadataSurvivesSavedReportWithoutPayloads() {
@@ -89,6 +94,67 @@ class DiagnosticRedactorTest {
         } finally { folder.deleteRecursively() }
     }
 
+    // #889: when the iPhone's USB network notifications were read, and when its link opened.
+    @Test fun wiredStatusNotificationAndLinkOpeningReachTheSavedLog() {
+        val prefix = "12:00:00.000  CONNECTION_DIAGNOSTIC attempt=2147483647 run=2147483647 phase=USB_DISCOVERY "
+        val lines = listOf(
+            ConnectionDiagnosticLines.ncmStatusNotification(number = 1, bytes = 16, code = 0x2a, value = 0, sinceBridgeMs = 130),
+            ConnectionDiagnosticLines.ncmStatusNotification(number = 4, bytes = 1, code = null, value = null, sinceBridgeMs = Long.MAX_VALUE),
+            ConnectionDiagnosticLines.ncmLinkOpening(true, 458, droppedFrames = 0, statusReads = 2, statusNotifications = 2, statusInterval = 11),
+            ConnectionDiagnosticLines.ncmLinkOpening(false, Long.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE),
+        ).map { prefix + it }
+        val folder = Files.createTempDirectory("diplay-wired-status").toFile()
+        try {
+            val file = folder.resolve("diplay.log")
+            SessionLogFile(file).use { log ->
+                log.reset("header")
+                lines.forEach(log::append)
+                assertTrue(log.awaitIdle(10_000))
+            }
+            assertEquals(listOf("header") + lines, file.readLines())
+        } finally { folder.deleteRecursively() }
+    }
+
+    // #1177: the lines that show where a wired picture waited, at the largest values they can carry.
+    @Test fun wiredLinkStatsPumpPriorityAndVideoSenderLagReachTheSavedLog() {
+        val prefix = "12:00:00.000  CONNECTION_DIAGNOSTIC attempt=2147483647 run=2147483647 phase=USB_DISCOVERY "
+        val link = prefix +
+            ConnectionDiagnosticLines.ncmLinkStats(
+                outFrames = Int.MAX_VALUE, outBytes = Long.MAX_VALUE, outDropped = Int.MAX_VALUE,
+                outWriteMaxMs = Long.MAX_VALUE, outWriteTotalMs = Long.MAX_VALUE, inReads = Int.MAX_VALUE,
+                inBytes = Long.MAX_VALUE, inFrames = Int.MAX_VALUE, inGapMaxMs = Long.MAX_VALUE,
+                windowMs = Long.MAX_VALUE,
+            )
+        // VideoStatsTest pins the shownGap, bunched and senderLag fields and the limits of shownGap and senderLag;
+        // bunched is every frame of a window at 60 fps, and the rest is a line from a T507 report.
+        val video = "12:00:00.000  Video: video stats rx=19.2fps shown=19.4fps maxGap=273ms kbps=3514 recoveries=0 " +
+            "touch2frame avg=-1ms max=0ms n=0 touchSendMax=0ms decode p50=58ms p90=163ms late=0 delay=120ms " +
+            "shownGap=1999ms bunched=300 senderLag min=999999ms max=999999ms"
+        val raised = prefix + ConnectionDiagnosticLines.ncmPumpPriority("in", nice = -16)
+        val refused = prefix +
+            ConnectionDiagnosticLines.ncmPumpPriority("out", nice = Int.MIN_VALUE, refused = "SecurityException")
+        val unread = prefix +
+            ConnectionDiagnosticLines.ncmPumpPriority("out", nice = null, refused = "IllegalArgumentException")
+        assertTrue(raised, raised.endsWith(" NCM pump priority pump=in nice=-16"))
+        assertTrue(refused, refused.endsWith(" NCM pump priority pump=out nice=-2147483648 refused=SecurityException"))
+        assertTrue(unread, unread.endsWith(" NCM pump priority pump=out nice=unknown refused=IllegalArgumentException"))
+        val lines = listOf(link, video, raised, refused, unread)
+        for (line in lines) {
+            assertTrue("New fields must fit the export cap: ${line.length}", line.length < 700)
+            assertEquals(line, DiagnosticRedactor.redact(line))
+        }
+        val folder = Files.createTempDirectory("diplay-wired-link-stats").toFile()
+        try {
+            val file = folder.resolve("diplay.log")
+            SessionLogFile(file).use { log ->
+                log.reset("header")
+                lines.forEach(log::append)
+                assertTrue(log.awaitIdle(10_000))
+            }
+            assertEquals(listOf("header") + lines, file.readLines())
+        } finally { folder.deleteRecursively() }
+    }
+
     @Test fun savedDriveReportKeepsMediaPerformanceCounters() {
         val folder = Files.createTempDirectory("diplay-media-report").toFile()
         try {
@@ -106,6 +172,17 @@ class DiagnosticRedactorTest {
     }
     @Test fun payloadAndCredentialLinesNeverReachReports() {
         for (line in listOf("TRACE IAP2 tx key", "hotspot passphrase=secret", "token=secret", "certificate bytes=607", "rx body={phone: 'Jane'}", "ok\nsecret", "wifi ssid=Home", "wireless name=Jane Smith’s iPhone")) {
+            assertNull(line, DiagnosticRedactor.redact(line))
+        }
+    }
+    // #301: Android's class for a refused window contains "token"; only that class name is let through.
+    @Test fun aRefusedWindowReachesTheReportButTokensDoNot() {
+        for (line in listOf(
+            "Cluster map: presentation failed BadTokenException: Unable to add window android.view.ViewRootImpl\$W@9bfc106 -- permission denied for window type 2037",
+            "android.view.WindowManager\$BadTokenException: Unable to add window android.view.ViewRootImpl\$W@9bfc106 -- permission denied for window type 2037",
+        )) assertEquals(line, DiagnosticRedactor.redact(line))
+        for (line in listOf("BadTokenException: token=secret", "BadToken secret", "TokenException secret", "badtoken=secret",
+            "Unable to add window -- token null is not valid", "accessToken: secret", "TOKEN secret")) {
             assertNull(line, DiagnosticRedactor.redact(line))
         }
     }
@@ -167,9 +244,11 @@ class DiagnosticRedactorTest {
             "interfaceState=up multicast=true ipv4Usable=1 ipv6LinkLocal=1 ipv6Scoped=1",
             "p2pGroup=present owner=true sameGroup=true reportedP2pClients=0 association=unknown legacyClients=not_exposed",
             "bonjourAdded=0 bonjourResolved=0 bonjourAddressMismatch=0 connectProbes=0 connectProbe2xx=0 lastProbe=not_started",
+            "wireless endpoint addressCount=2 family=IPv6 families=IPv6,IPv4 offerAll=true port=7000 channel=36 security=WPA_WPA2",
             "control probe stage=REQUEST_SENT attempt=1 family=IPv6",
             "airplay TCP accepted family=IPv6",
             "airplay control request method=POST route=pair-verify contentBytes=128",
+            "airplay control request method=SETUP route=other contentBytes=412 refused before pair-verify",
             "airplay control response status=200 contentBytes=32",
             "iap2 availability wired=unknown wireless=true themeAssets=unknown",
         )
@@ -286,5 +365,68 @@ class DiagnosticRedactorTest {
         assertFalse(redacted, redacted.contains("Jane's iPhone"))
         assertFalse(redacted, redacted.contains("张三的 iPhone"))
         assertTrue(redacted, redacted.contains("connected=[redacted]"))
+    }
+
+    // #1378: the lines that say why a screen stream or the event channel ended, and the NCM totals,
+    // as the code writes them. A "body=" field or a field ending in "name" would drop a whole line.
+    @Test fun streamEndReasonsSurviveTheReportWithoutContents() {
+        val reset = SocketException("Connection reset")
+        val lines = listOf(
+            StreamEndDiagnostics.screenStreamEnded(110, StreamEndDiagnostics.screenPeerEof()),
+            StreamEndDiagnostics.screenStreamEnded(110, StreamEndDiagnostics.screenPeerEofInside("body", 20, 64)),
+            StreamEndDiagnostics.screenStreamEnded(110, StreamEndDiagnostics.screenBodySizeOutOfRange(-1, 8 shl 20)),
+            StreamEndDiagnostics.screenStreamEnded(
+                110,
+                StreamEndDiagnostics.screenDecryptFailed(812, 52_344, AEADBadTagException("Tag mismatch 00112233445566778899aabbccddeeff")),
+            ),
+            StreamEndDiagnostics.screenStreamEnded(111, StreamEndDiagnostics.screenSocketError(reset)),
+            StreamEndDiagnostics.screenStreamEnded(110, StreamEndDiagnostics.screenReceiveError(IllegalStateException("decoder gone"))),
+            StreamEndDiagnostics.eventDecryptFailed(1_234, AEADBadTagException("Tag mismatch")),
+            StreamEndDiagnostics.eventIoFailed(reset),
+            StreamEndDiagnostics.eventCommandFailed("forceKeyFrame", SocketException("Broken pipe")),
+            StreamEndDiagnostics.eventConnectionClosed("peer EOF"),
+            "CONNECTION_DIAGNOSTIC attempt=2 run=1 phase=CONTROL " + NcmUsbBridge.resyncTotals(150, 31_451, 98_765_432),
+        )
+        for (line in lines) assertEquals(line, DiagnosticRedactor.redact(line))
+        assertEquals(
+            listOf(
+                "screen stream ended type=110 reason=peer EOF",
+                "screen stream ended type=110 reason=peer EOF in body after 20 of 64 bytes",
+                "screen stream ended type=110 reason=body size out of range bodySize=4294967295 max=8388608",
+                // The class only: an AEAD message never reaches the report.
+                "screen stream ended type=110 reason=frame decrypt failed frame=812 bodySize=52344 error=AEADBadTagException",
+                "screen stream ended type=111 reason=socket error SocketException: Connection reset",
+                "screen stream ended type=110 reason=receive error IllegalStateException: decoder gone",
+                "airplay event decrypt failed encrypted=1234 error=AEADBadTagException",
+                "airplay event I/O failed error=SocketException: Connection reset",
+                "airplay event command failed type=forceKeyFrame error=SocketException: Broken pipe",
+                "airplay event connection closed reason=peer EOF",
+                "CONNECTION_DIAGNOSTIC attempt=2 run=1 phase=CONTROL NCM bulk-in resync totals resyncs=150 skippedBytes=31451 inBytes=98765432",
+            ),
+            lines,
+        )
+    }
+
+    @Test fun addressesInASocketErrorAreRedacted() {
+        val error = SocketException("failed to connect to /fe80::1c2b:3d4e:5f60:7182%ncm0 (port 7000) from /192.168.49.1 (port 50000)")
+        val redacted = DiagnosticRedactor.redact(StreamEndDiagnostics.screenStreamEnded(110, StreamEndDiagnostics.screenSocketError(error)))!!
+        assertTrue(redacted, redacted.startsWith("screen stream ended type=110 reason=socket error SocketException: failed to connect to /[ip]"))
+        assertFalse(redacted, redacted.contains("fe80"))
+        assertFalse(redacted, redacted.contains("192.168.49.1"))
+    }
+
+    @Test fun aMultilineOrLongErrorStaysOneBoundedLineInTheReport() {
+        // A line break would make the redactor drop the line, and with it the reason.
+        val error = IOException("first\r\nsecond\t" + "x".repeat(1_000))
+        val line = StreamEndDiagnostics.eventIoFailed(error)
+        assertEquals(line, DiagnosticRedactor.redact(line))
+        assertTrue(line, line.startsWith("airplay event I/O failed error=IOException: first second x"))
+        assertEquals(StreamEndDiagnostics.MAX_MESSAGE_CHARS, line.substringAfter("IOException: ").length)
+    }
+
+    @Test fun anErrorMessageTheRedactorRejectsStillDropsTheLine() {
+        assertNull(DiagnosticRedactor.redact(StreamEndDiagnostics.eventIoFailed(IOException("token=abc"))))
+        assertNull(DiagnosticRedactor.redact(StreamEndDiagnostics.screenStreamEnded(110,
+            StreamEndDiagnostics.screenSocketError(SocketException("peer hostname=Jane's iPhone")))))
     }
 }
